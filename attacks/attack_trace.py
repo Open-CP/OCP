@@ -376,7 +376,7 @@ class IntegralDistinguisher(AttackTrace):
 
     Args:
         data (dict): In addition to the base keys, may contain ``"goal"``,
-            ``"status"``, ``"balanced_bits"`` (list), ``"config_model"``, and
+            ``"status"``, ``"balanced_bits"`` (list), ``"unknown_bits"`` (list; output bits not provably balanced), ``"config_model"``, and
             ``"config_solver"``.
         solution_trace (dict, optional): See :class:`AttackTrace`. Defaults to None.
     """
@@ -385,36 +385,78 @@ class IntegralDistinguisher(AttackTrace):
         super().__init__("integral", data, solution_trace=solution_trace)
         self._set_output_filenames("distinguisher")
 
-    def format_distinguisher(self):
+    def format_trail(self, show_mode=1):
         """Return the distinguisher as a human-readable string.
+
+        Args:
+            show_mode (int): Level of detail:
+
+                * ``0`` - cipher, goal, status, balanced bits and model file.
+                * ``1`` - additionally the output pattern (``b``: balanced, ``?``: unknown; bit 0 first),
+                  the constant/active input bits, the solver, number of solves and solving time.
+
+            The unknown (not provably balanced) bits are kept in ``data["unknown_bits"]`` and the JSON file only.
 
         Returns:
             str: The formatted distinguisher.
         """
         lines = []
         lines.append("========== Integral Distinguisher ==========")
+        if show_mode not in (0, 1):
+            lines.append(f"[ERROR] Invalid show_mode {show_mode}. Cannot format the distinguisher.")
+            lines.append("")
+            return "\n".join(lines)
+        config_model = self.data.get("config_model", {})
+        config_solver = self.data.get("config_solver", {})
+        balanced_bits = self.data.get("balanced_bits", [])
+        unknown_bits = self.data.get("unknown_bits", [])
         lines.append(f"Cipher: {self.data['cipher']}")
         lines.append(f"Goal: {self.data.get('goal')}")
         lines.append(f"Status: {self.data.get('status')}")
-        lines.append(f"Balanced bits: {self.data.get('balanced_bits', [])}")
-        lines.append(f"Model file: {self.data.get('config_model', {}).get('filename')}")
+        if show_mode == 1:  # input before output
+            if config_model.get("constant_bits") is not None:
+                lines.append(f"Constant bits: {config_model.get('constant_bits')}")
+            if config_model.get("active_bits") is not None:
+                lines.append(f"Active bits: {config_model.get('active_bits')}")
+        lines.append(f"Balanced bits: {balanced_bits}")
+        if show_mode == 1:
+            bit_size = len(balanced_bits) + len(unknown_bits)
+            if bit_size > 0:  # character i is output bit i: "b" balanced, "?" unknown
+                pattern = "".join("b" if i in balanced_bits else "?" for i in range(bit_size))
+                lines.append(f"Output pattern (b: balanced, ?: unknown): {pattern}")
+            solving_time = config_solver.get("solving_time", [])
+            lines.append(f"Solver: {config_solver.get('solver')}")
+            lines.append(f"Number of solves: {len(solving_time)}")
+            lines.append(f"Solving time: {round(sum(solving_time), 2)} s")
+        lines.append(f"Model file: {config_model.get('filename')}")
         lines.append("")
         return "\n".join(lines)
 
-    def print_distinguisher(self):
-        """Format the distinguisher and print it to stdout."""
-        print(self.format_distinguisher())
+    def print_trail(self, show_mode=1):
+        """Format the distinguisher and print it to stdout.
+
+        Args:
+            show_mode (int): Level of detail, see :meth:`format_trail`.
+        """
+        print(self.format_trail(show_mode))
 
     def save_json(self):
         Path(self.json_filename).parent.mkdir(parents=True, exist_ok=True)
         with open(self.json_filename, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, ensure_ascii=False, indent='\t')
-    
-    def save_txt(self):
-        text = self.format_distinguisher()
+            json.dump(self.to_dict(), f, ensure_ascii=False, indent='\t',  # sets and ranges (e.g. constant_bits) are saved as sorted lists
+                      default=lambda o: sorted(o) if isinstance(o, (set, frozenset, range)) else f"<{type(o).__name__}>")
+
+    def save_txt(self, show_mode=1):
+        """Save the distinguisher as human-readable text to a ``.txt`` file.
+
+        Args:
+            show_mode (int): Level of detail, see :meth:`format_trail`.
+        """
+        text = self.format_trail(show_mode)
         Path(self.txt_filename).parent.mkdir(parents=True, exist_ok=True)
         with open(self.txt_filename, "w", encoding="utf-8") as f:
             f.write(text)
+        return text
 
     def save_tex(self): # TO DO
         raise NotImplementedError("LaTeX export is not implemented yet.")

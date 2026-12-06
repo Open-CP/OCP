@@ -30,7 +30,7 @@ class Sbox(Operator):
     """Generic S-box relating the input variable to the output variable (same bit-width)."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "XORDIFF_A", "XORDIFF_PR", "LINEAR", "LINEAR_A", "LINEAR_PR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_A", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A"),
+        "sat":  ("XORDIFF", "XORDIFF_A", "XORDIFF_PR", "LINEAR", "LINEAR_A", "LINEAR_PR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_A", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A", "INTEGRAL_TWOSUBSET"),
         "milp": ("XORDIFF", "XORDIFF_A", "XORDIFF_P", "XORDIFF_PR", "LINEAR", "LINEAR_A", "LINEAR_P", "LINEAR_PR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_A", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A", "INTEGRAL_TWOSUBSET"),
     }
     SUPPORTED_IMPLEMENTATIONS = ("python", "c", "verilog")
@@ -378,13 +378,11 @@ class Sbox(Operator):
         else: RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
 
     def _generate_model_integral_twosubset(self, model_type, tool_type, mode):
-        """Two-subset integral (division-property) model for the S-box (MILP only).
+        """Two-subset integral (division-property) model for the S-box.
 
         Builds the constraints from the two-subset truth table of the S-box, using
         the same template cache as the other model versions.
         """
-        if model_type != "milp":
-            RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         if self.input_bitsize != self.output_bitsize:
             raise ValueError(f"{self.__class__.__name__}: INTEGRAL_TWOSUBSET requires equal input and output bitsizes")
         var_in, var_out = self._bitwise_model_vars()

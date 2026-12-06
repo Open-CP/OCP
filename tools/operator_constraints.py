@@ -85,6 +85,26 @@ def gen_implication_constraints(vin, vout, model_type):
     raise ValueError(f"gen_implication_constraints: unknown model type '{model_type}'")
 
 
+def gen_integral_sum_constraints(var_sum, var_terms, model_type):
+    """SAT/MILP constraints for ``var_sum = var_terms[0] + var_terms[1] + ...`` over 0/1 variables: the two-subset
+    division-property rule of a COPY (``var_sum`` is the input) and of an XOR (``var_sum`` is the output).
+
+    Valid propagations: all variables are 0, or ``var_sum`` and exactly one of ``var_terms`` are 1.
+
+    Reference (SAT): Ling Sun, Wei Wang, Meiqin Wang. Automatic Search of Bit-Based Division Property for ARX Ciphers
+    and Word-Based Division Property (Models 1 and 3, generalized to more branches by the same exclusion method).
+    """
+    _require_string_variables(var_sum)
+    _require_string_list(var_terms)
+    if model_type == 'sat':
+        return ([f'-{t1} -{t2}' for t1, t2 in combinations(var_terms, 2)]
+                + [f'-{t} {var_sum}' for t in var_terms]
+                + [f'-{var_sum} ' + ' '.join(var_terms)])
+    elif model_type == 'milp':
+        return [' + '.join(var_terms) + f' - {var_sum} = 0']
+    raise ValueError(f"gen_integral_sum_constraints: unknown model type '{model_type}'")
+
+
 def gen_xor_constraints(vin1, vin2, vout, model_type, v_dummy=None, version=0):
     """SAT/MILP constraints for the bitwise XOR ``vin1 ^ vin2 = vout``.
 
