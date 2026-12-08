@@ -29,6 +29,7 @@ class AESround(Operator):
         "LINEAR", "LINEAR_A", "LINEAR_PR",
         "TRUNCATEDDIFF", "TRUNCATEDDIFF_A",
         "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A",
+        "INTEGRAL_TWOSUBSET",
     )
     SUPPORTED_MODEL_VERSIONS = {
         "sat":  _MODEL_VERSIONS,
@@ -114,7 +115,7 @@ class AESround(Operator):
 
         The round-level suffix (e.g. ``XORDIFF_PR``) is an S-box tag. S-box constraints
         keep the full suffix; the other operators (Equal/Matrix/XOR) only implement the
-        base versions (``XORDIFF``/``LINEAR``/``TRUNCATEDDIFF``/``TRUNCATEDLINEAR``), so a
+        base versions (``XORDIFF``/``LINEAR``/``TRUNCATEDDIFF``/``TRUNCATEDLINEAR``/``INTEGRAL_TWOSUBSET``), so a
         trailing ``_A``/``_P``/``_PR`` is stripped for them.
         """
         prefix = self.__class__.__name__ + "_"
@@ -141,6 +142,11 @@ class AESround(Operator):
                     model_list += cons.generate_model(model_type)
                 if hasattr(cons, 'weight'):
                     self.weight += cons.weight
+            if self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+                # add_copy_operators gives the round and its inner S-box a copy each, and only the S-box copy is used: the other one must be 0.
+                for i in range(16):
+                    if self.input_vars[i] is not self.layers[0][i].input_vars[0]:
+                        model_list += [f"-{var_id}" if model_type == 'sat' else f"{var_id} = 0" for var_id in self.get_var_model("in", i)]
             return model_list
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         else:

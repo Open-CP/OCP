@@ -30,7 +30,7 @@ class Sbox(Operator):
     """Generic S-box relating the input variable to the output variable (same bit-width)."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "XORDIFF_A", "XORDIFF_PR", "LINEAR", "LINEAR_A", "LINEAR_PR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_A", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A"),
+        "sat":  ("XORDIFF", "XORDIFF_A", "XORDIFF_PR", "LINEAR", "LINEAR_A", "LINEAR_PR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_A", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A", "INTEGRAL_TWOSUBSET"),
         "milp": ("XORDIFF", "XORDIFF_A", "XORDIFF_P", "XORDIFF_PR", "LINEAR", "LINEAR_A", "LINEAR_P", "LINEAR_PR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_A", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_A", "INTEGRAL_TWOSUBSET"),
     }
     SUPPORTED_IMPLEMENTATIONS = ("python", "c", "verilog")
@@ -378,13 +378,15 @@ class Sbox(Operator):
         else: RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
 
     def _generate_model_integral_twosubset(self, model_type, tool_type, mode):
-        """Two-subset integral (division-property) model for the S-box (MILP only).
+        """Two-subset integral (division-property) model for the S-box.
 
         Builds the constraints from the two-subset truth table of the S-box, using
         the same template cache as the other model versions.
+
+        Reference: Xiang, Zhang, Bao, Lin. Applying MILP Method to Searching Integral Distinguishers Based on
+        Division Property for 6 Lightweight Block Ciphers (ePrint 2016/857), Section 3.2 (MILP). Ghosh, Dunkelman.
+        Automatic Search for Bit-based Division Property (ePrint 2021/965), Section 3.2 (CNF from the division trails).
         """
-        if model_type != "milp":
-            RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         if self.input_bitsize != self.output_bitsize:
             raise ValueError(f"{self.__class__.__name__}: INTEGRAL_TWOSUBSET requires equal input and output bitsizes")
         var_in, var_out = self._bitwise_model_vars()
@@ -393,8 +395,8 @@ class Sbox(Operator):
         else:
             ttable = two_subset_sbox_truthtable(self.table, self.input_bitsize)
             input_variables, output_variables = self._template_io_vars(var_in, var_out)
-            generate_and_save_constraints(model_type, tool_type, mode, ttable, input_variables, output_variables, model_filename=self.model_filename)
-            model_list, _ = gen_constraints_obj_func_from_template(self.model_filename, var_in, var_out)
+            constraints, template_obj_fun = generate_and_save_constraints(model_type, tool_type, mode, ttable, input_variables, output_variables, model_filename=self.model_filename)
+            model_list, _ = instantiate_constraints_template(constraints, template_obj_fun, var_in, var_out)
         return model_list
 
     def _generate_model_diff_linear_pr(self, model_type, tool_type, mode):

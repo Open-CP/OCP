@@ -3,14 +3,14 @@
 
 Provides binary-matrix generation (including MDS polynomial-matrix expansion to a bit matrix),
 python/C/Verilog code generation, and SAT/MILP models built row by row as XOR constraints over
-the active input bits.
+the active input bits; the two-subset integral models use the copy-XOR decomposition of the bit matrix.
 """
 
 import numpy as np
 import os
 import copy
 from operators.operators import Operator, UnaryOperator, RaiseExceptionVersionNotExisting, raise_unknown_implementation_type, raise_unknown_model_type
-from tools.operator_constraints import gen_matrix_constraints, gen_matrix_declarations, binary_declaration, integer_declaration, gen_equivalence_constraints
+from tools.operator_constraints import gen_matrix_constraints, gen_matrix_declarations, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_matrix_integral_constraints
 from tools.model_templates import generate_and_save_constraints, gen_constraints_obj_func_from_template, instantiate_constraints_template
 from tools.paths import get_matrix_constraints_files_dir
 from itertools import product
@@ -180,8 +180,8 @@ class Matrix(Operator):
     """
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_1", "TRUNCATEDDIFF_2", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_1", "TRUNCATEDLINEAR_2"),
-        "milp": ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_1", "TRUNCATEDDIFF_2", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_1", "TRUNCATEDLINEAR_2"),
+        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_1", "TRUNCATEDDIFF_2", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_1", "TRUNCATEDLINEAR_2", "INTEGRAL_TWOSUBSET"),
+        "milp": ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDDIFF_1", "TRUNCATEDDIFF_2", "TRUNCATEDLINEAR", "TRUNCATEDLINEAR_1", "TRUNCATEDLINEAR_2", "INTEGRAL_TWOSUBSET"),
     }
     SUPPORTED_IMPLEMENTATIONS = ("python", "c")
 
@@ -673,6 +673,12 @@ class Matrix(Operator):
             self.filename_load = filename_load
             return self._generate_model_truncated_diff_linear_valid_patterns(model_type, tool_type, effective_version)
 
+        # Modeling for two-subset integral cryptanalysis: copy-XOR on the bit-matrix (out = M * in).
+        elif model_type in ['sat', 'milp'] and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+            source_bits = sum((self.get_var_model('in', i) for i in range(len(self.input_vars))), [])
+            target_bits = sum((self.get_var_model('out', i) for i in range(len(self.output_vars))), [])
+            return gen_matrix_integral_constraints(self._binary_matrix_representation(), source_bits, target_bits, self.ID + '_integral', model_type)
+
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         else:
             raise_unknown_model_type(self.__class__.__name__, model_type, context=self.model_version)
@@ -759,8 +765,8 @@ class GF2Linear_Trans(UnaryOperator):
     """Linear transformation over GF(2^n) defined by a binary matrix (y = M*x)."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR"),
-        "milp": ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR"),
+        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR", "INTEGRAL_TWOSUBSET"),
+        "milp": ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR", "INTEGRAL_TWOSUBSET"),
     }
     SUPPORTED_IMPLEMENTATIONS = ("python", "c")
 
@@ -855,6 +861,9 @@ class GF2Linear_Trans(UnaryOperator):
                         model_list.append(binary_declaration(var_in, var_out))
                     return model_list
                 RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
+            # Two-subset integral: copy-XOR on the matrix; the affine constants do not change the division property.
+            if self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+                return gen_matrix_integral_constraints(self.mat, self.get_var_model("in", 0), self.get_var_model("out", 0), self.ID + '_integral', model_type)
             RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         else:

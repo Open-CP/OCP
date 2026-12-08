@@ -70,14 +70,11 @@ def test_equal_twosubset(op):
     assert milp_constraints[:-1] == expected_constraints
     assert milp_constraints[-1] == 'Binary\n' + ' '.join(v for v in var_in + var_out)
 
-    try:
-        op.generate_model(model_type='sat')
-    except Exception as exc:
-        assert "not existing for sat" in str(exc)
-    else:
-        raise AssertionError("Equal_INTEGRAL_TWOSUBSET must reject non-MILP model_type")
+    sat_constraints = op.generate_model(model_type='sat')
+    assert sat_constraints == [clause for vin, vout in zip(var_in, var_out) for clause in (f"-{vin} {vout}", f"{vin} -{vout}")]
 
     print(f"MILP constraints with model_version={op.model_version}: \n", "\n".join(milp_constraints))
+    print(f"SAT constraints with model_version={op.model_version}: \n", "\n".join(sat_constraints))
 
 
 

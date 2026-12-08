@@ -10,7 +10,7 @@ Every concrete operator provides two code generators:
 """
 
 from abc import ABC, abstractmethod
-from tools.operator_constraints import gen_xor_constraints, gen_word_xor_constraints, gen_nxor_constraints, gen_word_nxor_constraints, binary_declaration, integer_declaration, gen_equivalence_constraints
+from tools.operator_constraints import gen_xor_constraints, gen_word_xor_constraints, gen_nxor_constraints, gen_word_nxor_constraints, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_integral_copy_xor_constraints
 
 
 def RaiseExceptionVersionNotExisting(class_name, model_version, model_type):
@@ -242,7 +242,7 @@ class CopyOperator(Operator):
     """Duplicate one input into multiple outputs (b_0, b_1, ..., b_n = a)."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR"),
+        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR", "INTEGRAL_TWOSUBSET"),
         "milp": ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR", "INTEGRAL_TWOSUBSET"),
     }
 
@@ -322,11 +322,12 @@ class CopyOperator(Operator):
                 return model_list
             # INTEGRAL_TWOSUBSET: the input division-property bit splits over the outputs
             # (input bit = sum of the corresponding output bits).
-            elif model_type == "milp" and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+            elif self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
                 var_in, var_out = (self.get_var_model("in", 0), [self.get_var_model("out", i) for i in range(len(self.output_vars))])
                 for i in range(self.input_vars[0].bitsize):
-                    model_list.append(f"{var_in[i]} - " + " - ".join(var_out[j][i] for j in range(len(var_out))) + " = 0")
-                model_list.append(binary_declaration(var_in, sum(var_out, [])))
+                    model_list.extend(gen_integral_copy_xor_constraints(var_in[i], [var_out[j][i] for j in range(len(var_out))], model_type))
+                if model_type == 'milp':
+                    model_list.append(binary_declaration(var_in, *var_out))
                 return model_list
             else: RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
@@ -337,7 +338,7 @@ class Equal(UnaryOperator):
     """Assign equality between the input and output variable (same bit-width)."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR"),
+        "sat":  ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR", "INTEGRAL_TWOSUBSET"),
         "milp": ("XORDIFF", "LINEAR", "TRUNCATEDDIFF", "TRUNCATEDLINEAR", "INTEGRAL_TWOSUBSET"),
     }
 
@@ -359,12 +360,10 @@ class Equal(UnaryOperator):
         if model_type in ('sat', 'milp'):
             # Each branch only selects the variable granularity; the equivalence and the single
             # Binary declaration are emitted once below.
-            if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR"]:
+            if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR", self.__class__.__name__ + "_INTEGRAL_TWOSUBSET"]:
                 var_in, var_out = self.get_var_model("in", 0), self.get_var_model("out", 0)
             elif self.model_version in [self.__class__.__name__ + "_TRUNCATEDDIFF", self.__class__.__name__ + "_TRUNCATEDLINEAR"]:
                 var_in, var_out = self.get_var_model("in", 0, bitwise=False), self.get_var_model("out", 0, bitwise=False)
-            elif model_type == 'milp' and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
-                var_in, var_out = self.get_var_model("in", 0), self.get_var_model("out", 0)
             else:
                 RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
             model_list = gen_equivalence_constraints(var_in, var_out, model_type)
@@ -379,7 +378,7 @@ class Rot(UnaryOperator):
     """Bitwise rotation of the input by ``amount`` bits in ``direction`` ('l' or 'r')."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "LINEAR"),
+        "sat":  ("XORDIFF", "LINEAR", "INTEGRAL_TWOSUBSET"),
         "milp": ("XORDIFF", "LINEAR", "INTEGRAL_TWOSUBSET"),
     }
 
@@ -432,7 +431,7 @@ class Rot(UnaryOperator):
             var_in, var_out = (self.get_var_model("in", 0), self.get_var_model("out", 0))
             n = len(var_in)
             # A rotation is a bit permutation: every version is the equivalence between input bit i
-            # and its rotated output bit (INTEGRAL is milp-only, guaranteed by the guard).
+            # and its rotated output bit.
             if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR", self.__class__.__name__ + "_INTEGRAL_TWOSUBSET"]:
                 if self.direction == 'r':   # var_in[i] == var_out[(i + amount) % n]
                     left, right = var_in, [var_out[(i + self.amount) % n] for i in range(n)]
@@ -452,8 +451,8 @@ class Shift(UnaryOperator):
     """Bitwise shift of the input by ``amount`` bits in ``direction`` ('l' or 'r')."""
 
     SUPPORTED_MODEL_VERSIONS = {
-        "sat":  ("XORDIFF", "LINEAR"),
-        "milp": ("XORDIFF", "LINEAR"),
+        "sat":  ("XORDIFF", "LINEAR", "INTEGRAL_TWOSUBSET"),
+        "milp": ("XORDIFF", "LINEAR", "INTEGRAL_TWOSUBSET"),
     }
 
     def __init__(self, input_vars, output_vars, direction, amount, ID = None):
@@ -510,6 +509,18 @@ class Shift(UnaryOperator):
                 model_list += gen_equivalence_constraints(var_in[s:], var_out[:n - s], "sat")
                 model_list += [f"{var_out[i]} -{var_out[i]}" for i in range(n - s, n)]
                 return model_list
+
+            # INTEGRAL_TWOSUBSET: zero the shifted-in output bits and the shifted-out input bits; window maps in->out.
+            elif self.direction == 'r' and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+                model_list = [f"-{var_out[i]}" for i in range(s)]
+                model_list += gen_equivalence_constraints(var_in[:n - s], var_out[s:], "sat")
+                model_list += [f"-{var_in[i]}" for i in range(n - s, n)]
+                return model_list
+            elif self.direction == 'l' and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+                model_list = [f"-{var_in[i]}" for i in range(s)]
+                model_list += gen_equivalence_constraints(var_in[s:], var_out[:n - s], "sat")
+                model_list += [f"-{var_out[i]}" for i in range(n - s, n)]
+                return model_list
             else: RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         elif model_type == 'milp':
             # XORDIFF: zero the shifted-out output bits; window maps in->out; input tail is free.
@@ -533,6 +544,20 @@ class Shift(UnaryOperator):
             elif self.direction == 'l' and self.model_version == self.__class__.__name__ + "_LINEAR":
                 model_list = [f'{var_in[i]} = 0' for i in range(s)]
                 model_list += [f'{var_in[i + s]} - {var_out[i]} = 0' for i in range(n - s)]
+                model_list.append(binary_declaration(var_in, var_out))
+                return model_list
+
+            # INTEGRAL_TWOSUBSET: zero the shifted-in output bits and the shifted-out input bits; window maps in->out.
+            elif self.direction == 'r' and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+                model_list = [f'{var_out[i]} = 0' for i in range(s)]
+                model_list += [f'{var_in[i]} - {var_out[i + s]} = 0' for i in range(n - s)]
+                model_list += [f'{var_in[i]} = 0' for i in range(n - s, n)]
+                model_list.append(binary_declaration(var_in, var_out))
+                return model_list
+            elif self.direction == 'l' and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+                model_list = [f'{var_in[i]} = 0' for i in range(s)]
+                model_list += [f'{var_in[i + s]} - {var_out[i]} = 0' for i in range(n - s)]
+                model_list += [f'{var_out[i]} = 0' for i in range(n - s, n)]
                 model_list.append(binary_declaration(var_in, var_out))
                 return model_list
             else: RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
