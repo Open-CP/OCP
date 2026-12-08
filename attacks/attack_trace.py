@@ -1,7 +1,8 @@
 """Attack results: representation, formatting, and persistence.
 
-Defines the ``AttackTrace`` abstract base and its concrete trails (``DifferentialTrail`` /
-``LinearTrail``) built from a solver solution, plus the shared helpers used to turn a solution
+Defines the ``AttackTrace`` abstract base, its concrete trails (``DifferentialTrail`` /
+``LinearTrail``) built from a solver solution, and ``IntegralDistinguisher`` (the balanced
+output bits of an integral search), plus the shared helpers used to turn a solution
 into per-round trail structures and render/save them.
 """
 
@@ -375,10 +376,16 @@ class IntegralDistinguisher(AttackTrace):
     """An integral (division-property) distinguisher result.
 
     Args:
-        data (dict): In addition to the base keys, may contain ``"goal"``,
-            ``"status"``, ``"balanced_bits"`` (list), ``"unknown_bits"`` (list; output bits not provably balanced), ``"config_model"``, and
-            ``"config_solver"``.
-        solution_trace (dict, optional): See :class:`AttackTrace`. Defaults to None.
+        data (dict): In addition to the base keys, may contain ``"goal"`` (str, e.g.
+            ``"INTEGRAL_TWOSUBSET"``), ``"rounds"`` (dict; the modeled rounds of each function),
+            ``"status"`` (str; ``"found"``: at least one output bit is balanced),
+            ``"balanced_bits"`` (list of int; output bits proven balanced, e.g. ``[0, 1, 2]``),
+            ``"unknown_bits"`` (list of int; output bits not provably balanced),
+            ``"config_model"`` (model configuration, including ``"constant_bits"`` /
+            ``"active_bits"`` when given), and ``"config_solver"`` (solver configuration).
+            Bit ``i`` is the ``i``-th bit of the last-round output state of PERMUTATION:
+            words in order, and bit ``j`` of a word is the model variable ``..._<word>_<j>``.
+        solution_trace (dict, optional): Not used by the integral search. Defaults to None.
     """
 
     def __init__(self, data, solution_trace=None):
@@ -411,13 +418,17 @@ class IntegralDistinguisher(AttackTrace):
         balanced_bits = self.data.get("balanced_bits", [])
         unknown_bits = self.data.get("unknown_bits", [])
         lines.append(f"Cipher: {self.data['cipher']}")
+        if show_mode == 0:
+            lines.append("Show Mode: Balanced Bits Only")
+        else:
+            lines.append("Show Mode: Input Bits, Output Pattern and Solver Statistics")
         lines.append(f"Goal: {self.data.get('goal')}")
         lines.append(f"Status: {self.data.get('status')}")
         if show_mode == 1:  # input before output
             if config_model.get("constant_bits") is not None:
-                lines.append(f"Constant bits: {config_model.get('constant_bits')}")
+                lines.append(f"Constant bits: {sorted(set(config_model['constant_bits']))}")
             if config_model.get("active_bits") is not None:
-                lines.append(f"Active bits: {config_model.get('active_bits')}")
+                lines.append(f"Active bits: {sorted(set(config_model['active_bits']))}")
         lines.append(f"Balanced bits: {balanced_bits}")
         if show_mode == 1:
             bit_size = len(balanced_bits) + len(unknown_bits)

@@ -1,12 +1,12 @@
 """Modular arithmetic operators: ``ModAdd``, ``ModMul``, and ``ConstantAdd``.
 
 Support a word-size (2^n) modulus or an explicit non-power-of-two modulus, with python/C/Verilog
-code generation. ``ModAdd`` also builds SAT/MILP differential/linear models (with carry/weight
-dummies).
+code generation. ``ModAdd`` also builds SAT/MILP differential/linear/two-subset integral models (with
+carry/weight dummies).
 """
 
 from operators.operators import BinaryOperator, UnaryOperator, RaiseExceptionVersionNotExisting, raise_unknown_implementation_type, raise_unknown_model_type
-from tools.operator_constraints import binary_declaration, gen_or_constraints, gen_integral_sum_constraints
+from tools.operator_constraints import binary_declaration, gen_or_constraints, gen_integral_copy_xor_constraints
 
 
 def _word_mask(bitsize):
@@ -246,11 +246,14 @@ class ModAdd(BinaryOperator):
             raise_unknown_model_type(self.__class__.__name__, model_type)
 
     def _generate_model_integral_twosubset(self, model_type):
-        """Two-subset integral (division-property) model: z_i = x_i xor y_i xor c_i with c_{n-1} = 0 and
-        c_i = x_{i+1}y_{i+1} xor (x_{i+1} xor y_{i+1})c_{i+1}, decomposed into COPY, AND and XOR.
+        """Two-subset integral (division-property) model for the modular addition.
 
-        References: Ling Sun, Wei Wang, Ru Liu, Meiqin Wang. MILP-Aided Bit-Based Division Property for ARX-Based Block Cipher.
-        Ling Sun, Wei Wang, Meiqin Wang. Automatic Search of Bit-Based Division Property for ARX Ciphers and Word-Based Division Property (Model 4).
+        z_i = x_i xor y_i xor c_i with c_{n-1} = 0 and c_i = x_{i+1}y_{i+1} xor (x_{i+1} xor y_{i+1})c_{i+1},
+        decomposed into COPY, AND and XOR; bit 0 is the MSB, so c_{n-1} is the carry into the LSB.
+
+        Reference: Ling Sun, Wei Wang, Ru Liu, Meiqin Wang. MILP-Aided Bit-Based Division Property for ARX-Based Block
+        Cipher (ePrint 2016/1101). Ling Sun, Wei Wang, Meiqin Wang. Automatic Search of Bit-Based Division Property for
+        ARX Ciphers and Word-Based Division Property (ePrint 2017/860), Model 4.
         """
         model_list = []
         var_in1, var_in2, var_out = (self.get_var_model("in", 0), self.get_var_model("in", 1), self.get_var_model("out", 0))
@@ -258,32 +261,32 @@ class ModAdd(BinaryOperator):
         var_aux = [self.ID + '_integral_' + str(i) for i in range(12 * n - 19)] if n > 1 else []
 
         if n == 1:
-            model_list += gen_integral_sum_constraints(var_out[0], [var_in1[0], var_in2[0]], model_type)
+            model_list += gen_integral_copy_xor_constraints(var_out[0], [var_in1[0], var_in2[0]], model_type)
         else:
             carry = {}
             aux_index = 0
             i = n - 1
             x_z, x_c, y_z, y_c, carry[i - 1] = var_aux[aux_index:aux_index + 5]
             aux_index += 5
-            model_list += gen_integral_sum_constraints(var_in1[i], [x_z, x_c], model_type)
-            model_list += gen_integral_sum_constraints(var_in2[i], [y_z, y_c], model_type)
-            model_list += gen_integral_sum_constraints(var_out[i], [x_z, y_z], model_type)
+            model_list += gen_integral_copy_xor_constraints(var_in1[i], [x_z, x_c], model_type)
+            model_list += gen_integral_copy_xor_constraints(var_in2[i], [y_z, y_c], model_type)
+            model_list += gen_integral_copy_xor_constraints(var_out[i], [x_z, y_z], model_type)
             model_list += gen_or_constraints(x_c, y_c, carry[i - 1], model_type)
 
             for i in range(n - 2, 0, -1):
                 x_z, x_and, x_xor, y_z, y_and, y_xor = var_aux[aux_index:aux_index + 6]
                 c_z, c_and, xy_and, xy_xor, carry_and, carry[i - 1] = var_aux[aux_index + 6:aux_index + 12]
                 aux_index += 12
-                model_list += gen_integral_sum_constraints(var_in1[i], [x_z, x_and, x_xor], model_type)
-                model_list += gen_integral_sum_constraints(var_in2[i], [y_z, y_and, y_xor], model_type)
-                model_list += gen_integral_sum_constraints(carry[i], [c_z, c_and], model_type)
-                model_list += gen_integral_sum_constraints(var_out[i], [x_z, y_z, c_z], model_type)
+                model_list += gen_integral_copy_xor_constraints(var_in1[i], [x_z, x_and, x_xor], model_type)
+                model_list += gen_integral_copy_xor_constraints(var_in2[i], [y_z, y_and, y_xor], model_type)
+                model_list += gen_integral_copy_xor_constraints(carry[i], [c_z, c_and], model_type)
+                model_list += gen_integral_copy_xor_constraints(var_out[i], [x_z, y_z, c_z], model_type)
                 model_list += gen_or_constraints(x_and, y_and, xy_and, model_type)
-                model_list += gen_integral_sum_constraints(xy_xor, [x_xor, y_xor], model_type)
+                model_list += gen_integral_copy_xor_constraints(xy_xor, [x_xor, y_xor], model_type)
                 model_list += gen_or_constraints(xy_xor, c_and, carry_and, model_type)
-                model_list += gen_integral_sum_constraints(carry[i - 1], [xy_and, carry_and], model_type)
+                model_list += gen_integral_copy_xor_constraints(carry[i - 1], [xy_and, carry_and], model_type)
 
-            model_list += gen_integral_sum_constraints(var_out[0], [var_in1[0], var_in2[0], carry[0]], model_type)
+            model_list += gen_integral_copy_xor_constraints(var_out[0], [var_in1[0], var_in2[0], carry[0]], model_type)
 
         if model_type == 'milp':
             model_list.append(binary_declaration(var_in1, var_in2, var_out, var_aux))

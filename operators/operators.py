@@ -10,7 +10,7 @@ Every concrete operator provides two code generators:
 """
 
 from abc import ABC, abstractmethod
-from tools.operator_constraints import gen_xor_constraints, gen_word_xor_constraints, gen_nxor_constraints, gen_word_nxor_constraints, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_integral_sum_constraints
+from tools.operator_constraints import gen_xor_constraints, gen_word_xor_constraints, gen_nxor_constraints, gen_word_nxor_constraints, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_integral_copy_xor_constraints
 
 
 def RaiseExceptionVersionNotExisting(class_name, model_version, model_type):
@@ -325,9 +325,9 @@ class CopyOperator(Operator):
             elif self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
                 var_in, var_out = (self.get_var_model("in", 0), [self.get_var_model("out", i) for i in range(len(self.output_vars))])
                 for i in range(self.input_vars[0].bitsize):
-                    model_list.extend(gen_integral_sum_constraints(var_in[i], [var_out[j][i] for j in range(len(var_out))], model_type))
+                    model_list.extend(gen_integral_copy_xor_constraints(var_in[i], [var_out[j][i] for j in range(len(var_out))], model_type))
                 if model_type == 'milp':
-                    model_list.append(binary_declaration(var_in, sum(var_out, [])))
+                    model_list.append(binary_declaration(var_in, *var_out))
                 return model_list
             else: RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
@@ -360,12 +360,10 @@ class Equal(UnaryOperator):
         if model_type in ('sat', 'milp'):
             # Each branch only selects the variable granularity; the equivalence and the single
             # Binary declaration are emitted once below.
-            if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR"]:
+            if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR", self.__class__.__name__ + "_INTEGRAL_TWOSUBSET"]:
                 var_in, var_out = self.get_var_model("in", 0), self.get_var_model("out", 0)
             elif self.model_version in [self.__class__.__name__ + "_TRUNCATEDDIFF", self.__class__.__name__ + "_TRUNCATEDLINEAR"]:
                 var_in, var_out = self.get_var_model("in", 0, bitwise=False), self.get_var_model("out", 0, bitwise=False)
-            elif self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
-                var_in, var_out = self.get_var_model("in", 0), self.get_var_model("out", 0)
             else:
                 RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
             model_list = gen_equivalence_constraints(var_in, var_out, model_type)

@@ -8,29 +8,28 @@ from primitives.aes import AES_PERMUTATION
 import attacks.attacks as attacks
 
 
-# The distinguishers follow Sun, Wang, Wang. MILP-Aided Bit-Based Division Property for Primitives with
-# Non-Bit-Permutation Linear Layers (ePrint 2016/811), Section 4.1 and Supplementary Material C.3, which models
-# MixColumns by copy-XOR as OCP does. OCP word w is the byte at row w%4, column w//4.
-# Up to 4 rounds all 128 output bits are balanced; with only bit 127 constant, 5 rounds have no balanced bit.
-def constant_bits_except(active_bits):
-    return [b for b in range(128) if b not in active_bits]
-
-
+# All expected results are from Sun, Wang, Wang. MILP-Aided Bit-Based Division Property for Primitives with
+# Non-Bit-Permutation Linear Layers (ePrint 2016/811), which models MixColumns by copy-XOR as OCP does; the source of each
+# case is given above it. OCP word w is the byte at row w%4, column w//4.
 AES_INTEGRAL_TEST_CASES = [
+    # Source: Sun, Wang, Wang, Supplementary Material C.3, "3-Round Integral Distinguisher with Data Complexity 2^8".
     {
         "name": "AES-3r-2^8",
         "rounds": 3,
-        "constant_bits": constant_bits_except(range(0, 8)),
+        "active_bits": range(0, 8),
         "expected_balanced_bits": list(range(128)),
         "model_types": ("milp", "sat"),
     },
+    # Source: Sun, Wang, Wang, Supplementary Material C.3, "4-Round Integral Distinguisher with Data Complexity 2^32" (one active diagonal).
     {
         "name": "AES-4r-2^32",
         "rounds": 4,
-        "constant_bits": constant_bits_except(list(range(0, 8)) + list(range(40, 48)) + list(range(80, 88)) + list(range(120, 128))),
+        "active_bits": list(range(0, 8)) + list(range(40, 48)) + list(range(80, 88)) + list(range(120, 128)),
         "expected_balanced_bits": list(range(128)),
         "model_types": ("milp", "sat"),
     },
+    # Source: Sun, Wang, Wang, Supplementary Material C.3, "4-Round Integral Distinguisher with Data Complexity 2^127".
+    # SAT takes about 2.5 minutes (MILP 52 s) and is not run.
     {
         "name": "AES-4r-2^127",
         "rounds": 4,
@@ -38,6 +37,9 @@ AES_INTEGRAL_TEST_CASES = [
         "expected_balanced_bits": list(range(128)),
         "model_types": ("milp",),
     },
+    # Source: Sun, Wang, Wang, Section 4.1 ("Applications to Some AES-like Block Ciphers"): with only the last bit constant,
+    # no bit is balanced after five rounds.
+    # MILP takes about 4.5 minutes (SAT about 3 minutes) and is not run.
     {
         "name": "AES-5r-2^127",
         "rounds": 5,
@@ -53,7 +55,8 @@ def run_aes_twosubset_integral(test_case, model_type):
     cipher = AES_PERMUTATION(r=rounds)
     config_model = {
         "model_type": model_type,
-        "constant_bits": test_case["constant_bits"],
+        "constant_bits": test_case.get("constant_bits"),
+        "active_bits": test_case.get("active_bits"),
         "filename": str(ROOT / "files" / f"{rounds}round_AES_PERM_INTEGRAL_TWOSUBSET_E2E_{model_type}_model.{'lp' if model_type == 'milp' else 'cnf'}"),
     }
 
@@ -69,7 +72,7 @@ def run_aes_twosubset_integral(test_case, model_type):
 
     if not test_case["expected_balanced_bits"]:
         assert distinguishers == []
-        print(f"[TEST] No {rounds}-round AES integral distinguisher, as expected.")
+        print(f"[TEST] No {rounds}-round AES integral distinguisher using {model_type.upper()}, as expected.")
         return
     assert len(distinguishers) == 1
     assert distinguishers[0].data["status"] == "found"

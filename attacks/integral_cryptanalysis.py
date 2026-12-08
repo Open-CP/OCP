@@ -5,10 +5,11 @@ Provides:
 1. search for bit-based two-subset division-property distinguishers
 """
 
+import time
 from attacks.attack_trace import IntegralDistinguisher
 from primitives.primitives import Block_cipher
 from tools.model_configuration import (fill_functions_rounds_layers_positions, normalize_model_type, normalize_solution_number,
-                                       default_model_filename, gen_round_model_constraint_obj_fun, INTEGRAL_GOALS)
+                                       default_model_filename, gen_round_model_constraint_obj_fun, INTEGRAL_GOALS, OBJECTIVE_TARGETS)
 from tools.model_constraints import gen_predefined_constraints, expand_var_ids
 from tools.milp_search import modeling_solving_milp
 from tools.sat_search import modeling_solving_sat
@@ -19,6 +20,27 @@ INTEGRAL_SHOW_MODES = (0, 1)
 
 
 # ---------------------- Model and Solver Configuration ----------------------
+def _validate_request(goal, constraints, objective_target, show_mode, config_model, config_solver):
+    """Validate the public ``search_integral_distinguisher`` arguments, raising ``ValueError`` on any invalid one."""
+    allowed_goals = list(INTEGRAL_GOALS)
+    allowed_objective_targets = list(OBJECTIVE_TARGETS)
+    allowed_show = list(INTEGRAL_SHOW_MODES)
+    if goal not in allowed_goals:
+        raise ValueError(f"Invalid goal: {goal}. Expected one of {allowed_goals}.")
+    if not isinstance(constraints, list) or any(not isinstance(c, str) for c in constraints):
+        raise ValueError(f"Invalid constraints: {constraints}. Expected a list of strings.")
+    if not any(objective_target.startswith(prefix) for prefix in allowed_objective_targets):
+        raise ValueError(f"Invalid objective_target: {objective_target}. Expected one of {allowed_objective_targets}.")
+    if show_mode not in allowed_show:
+        raise ValueError(f"Invalid show_mode: {show_mode}. Expected one of {allowed_show}.")
+    if not (isinstance(config_model, dict) or config_model is None):
+        raise ValueError(f"Invalid config_model: {config_model}. Expected a dictionary or None.")
+    if not (isinstance(config_solver, dict) or config_solver is None):
+        raise ValueError(f"Invalid config_solver: {config_solver}. Expected a dictionary or None.")
+    if "TWO_SUBSET_INIT" not in constraints and config_model and any(config_model.get(key) is not None for key in ("constant_bits", "active_bits")):
+        raise ValueError("constant_bits and active_bits are only used with 'TWO_SUBSET_INIT' in constraints.")
+
+
 def _parse_and_set_configs(cipher, goal, objective_target, config_model, config_solver):
     """Fill in default model/solver configuration and return ``(config_model, config_solver)``."""
     # ===== Set Default config_model and config_solver =====
@@ -66,14 +88,12 @@ def _get_subkey_var_ids(cipher):
     return [var_id for r in range(1, func.nbr_rounds + 1) for var in func.vars[r][func.nbr_layers][:func.nbr_words] for var_id in expand_var_ids(var, bitwise=True)]
 
 
-def _normalize_bit_positions(bit_positions, bit_size):
+def _normalize_bit_positions(bit_positions, bit_size, name):
     """Return the sorted, de-duplicated bit positions, validating each is in ``[0, bit_size)``."""
-    if bit_positions is None:
-        return []
     normalized = sorted(set(bit_positions))
     for bit in normalized:
         if bit < 0 or bit >= bit_size:
-            raise ValueError(f"Invalid bit position {bit}. Expected 0 <= bit < {bit_size}.")
+            raise ValueError(f"Invalid bit position {bit} in {name}. Expected 0 <= bit < {bit_size}.")
     return normalized
 
 
@@ -85,19 +105,16 @@ def _gen_initial_two_subset_constraints(cipher, model_type, constant_bits=None, 
     initial_var_ids = _get_initial_state_var_ids(cipher)
     bit_size = len(initial_var_ids)
     if constant_bits is None and active_bits is None:
-        raise ValueError("[ERROR] TWO_SUBSET_INIT requires config_model['constant_bits'] or config_model['active_bits'].")
+        raise ValueError("TWO_SUBSET_INIT requires config_model['constant_bits'] or config_model['active_bits'].")
     if constant_bits is None:
-        active_bits = _normalize_bit_positions(active_bits, bit_size)
-        constant_bits = [bit for bit in range(bit_size) if bit not in active_bits]
+        active = set(_normalize_bit_positions(active_bits, bit_size, "active_bits"))
     else:
-        constant_bits = _normalize_bit_positions(constant_bits, bit_size)
-        complement = [bit for bit in range(bit_size) if bit not in constant_bits]
-        if active_bits is not None and _normalize_bit_positions(active_bits, bit_size) != complement:
-            raise ValueError(f"[ERROR] active_bits must be the complement of constant_bits in the {bit_size} input bits. Provide only one of them, or make them complementary.")
-        active_bits = complement
+        active = set(range(bit_size)) - set(_normalize_bit_positions(constant_bits, bit_size, "constant_bits"))
+        if active_bits is not None and set(_normalize_bit_positions(active_bits, bit_size, "active_bits")) != active:
+            raise ValueError(f"active_bits must be the complement of constant_bits in the {bit_size} input bits. Provide only one of them, or make them complementary.")
 
-    constant_var_ids = [var_id for bit, var_id in enumerate(initial_var_ids) if bit in constant_bits]
-    active_var_ids = [var_id for bit, var_id in enumerate(initial_var_ids) if bit in active_bits]
+    constant_var_ids = [var_id for bit, var_id in enumerate(initial_var_ids) if bit not in active]
+    active_var_ids = [var_id for bit, var_id in enumerate(initial_var_ids) if bit in active]
 
     constraints = []
     constraints += gen_predefined_constraints(model_type, "EXACTLY", constant_var_ids, 0, bitwise=False)
@@ -184,7 +201,15 @@ def _search_balanced_bits(base_constraints, final_var_ids, config_model, config_
 
 
 # ------------------------ Integral Distinguisher Search ---------------------
-def search_integral_distinguisher(cipher, goal="INTEGRAL_TWOSUBSET", constraints=None, objective_target="EXISTENCE", show_mode=0, config_model=None, config_solver=None):
+def search_integral_distinguisher(
+    cipher,
+    goal="INTEGRAL_TWOSUBSET",
+    constraints=None,
+    objective_target="EXISTENCE",
+    show_mode=0,
+    config_model=None,
+    config_solver=None,
+):
     """Search for integral distinguishers of the given cipher (bit-based two-subset division property).
 
     The input is the first-round state of PERMUTATION and the output its last-round state, so a
@@ -200,7 +225,9 @@ def search_integral_distinguisher(cipher, goal="INTEGRAL_TWOSUBSET", constraints
             explicit variable constraints (e.g. ``"v_1_0_0 = 1"`` for MILP, the clause
             ``"v_1_0_0"`` for SAT) or any user-defined constraint. Defaults to ``["TWO_SUBSET_INIT"]``; without it,
             the constraints must fix the whole initial state themselves.
-        objective_target (str): Currently only ``"EXISTENCE"``.
+        objective_target (str): Only ``"EXISTENCE"``: the search asks, for each output bit, whether a
+            division trail reaches it, so there is no objective to optimize. Other valid targets are
+            overridden with a warning.
         show_mode (int): Result-printing detail level: 0 (brief) or 1 (full); see :meth:`IntegralDistinguisher.format_trail`.
         config_model (dict, optional): Advanced modeling options; see
             ``_parse_and_set_configs``. ``"model_type"`` is ``"milp"`` (default) or
@@ -214,23 +241,15 @@ def search_integral_distinguisher(cipher, goal="INTEGRAL_TWOSUBSET", constraints
     Returns:
         list: The integral distinguisher objects found.
     """
+
+    t_start = time.time()  # Start of the whole search (for total_time).
     if constraints is None:
         constraints = ["TWO_SUBSET_INIT"]
-
-    if goal not in INTEGRAL_GOALS:
-        raise ValueError(f"Invalid goal: {goal}. Expected one of {list(INTEGRAL_GOALS)}.")
-    if not isinstance(constraints, list) or any(not isinstance(c, str) for c in constraints):
-        raise ValueError(f"Invalid constraints: {constraints}. Expected a list of strings.")
+    _validate_request(goal, constraints, objective_target, show_mode, config_model, config_solver)
     if objective_target != "EXISTENCE":
-        raise ValueError("INTEGRAL_TWOSUBSET currently supports objective_target='EXISTENCE'.")
-    if show_mode not in INTEGRAL_SHOW_MODES:
-        raise ValueError(f"Invalid show_mode: {show_mode}. Expected one of {list(INTEGRAL_SHOW_MODES)}.")
-    if not (isinstance(config_model, dict) or config_model is None):
-        raise ValueError(f"Invalid config_model: {config_model}. Expected a dictionary or None.")
-    if not (isinstance(config_solver, dict) or config_solver is None):
-        raise ValueError(f"Invalid config_solver: {config_solver}. Expected a dictionary or None.")
-    if "TWO_SUBSET_INIT" not in constraints and config_model and any(config_model.get(key) is not None for key in ("constant_bits", "active_bits")):
-        raise ValueError("[ERROR] constant_bits and active_bits are only used with 'TWO_SUBSET_INIT' in constraints.")
+        print(f"[WARNING] goal='{goal}' supports only objective_target='EXISTENCE'; "
+              f"overriding '{objective_target}' -> 'EXISTENCE'.")
+        objective_target = "EXISTENCE"
 
     # Add a copy layer after each operator: division property fans out at branches.
     cipher.add_copy_operators()
@@ -256,13 +275,28 @@ def search_integral_distinguisher(cipher, goal="INTEGRAL_TWOSUBSET", constraints
             model_cons += [cons]
     model_cons += round_constraints
 
+    # Time 1: model generation (entry through Step 3: validation + config parsing + model building).
+    t_step4 = time.time()
+    config_solver["generation_time"] = round(t_step4 - t_start, 2)
+
     # Step 4. Search balanced bits.
     final_var_ids = _get_final_state_var_ids(cipher)
     search_result = _search_balanced_bits(model_cons, final_var_ids, config_model, config_solver)
-    if search_result["status"] != "found":
+
+    # Time 2: modeling + solving (Step 4: writing the model files and solving them, end-to-end).
+    config_solver["modeling_solving_time"] = round(time.time() - t_step4, 2)
+
+    if search_result["status"] == "found":
+        distinguishers = _extract_and_format_integral_distinguishers(cipher, goal, config_model, config_solver, show_mode, search_result)
+    else:
         print(f"[INFO] No balanced bit found: all {len(final_var_ids)} output bits are unknown.")
-        return []
-    return _extract_and_format_integral_distinguishers(cipher, goal, config_model, config_solver, show_mode, search_result)
+        distinguishers = []
+    # Total time of the whole search (including post-processing).
+    config_solver["total_time"] = round(time.time() - t_start, 2)
+    print(f"--- [TIME] generation_time ---: {config_solver['generation_time']} s  (config setup + constraint/objective generation)")
+    print(f"--- [TIME] modeling_solving_time ---: {config_solver['modeling_solving_time']} s  (write model + solve, of which pure solving = {round(sum(config_solver['solving_time']), 2)} s)")
+    print(f"--- [TIME] total_time ---: {config_solver['total_time']} s  (whole search, incl. post-processing)")
+    return distinguishers
 
 
 # ---------------- Distinguisher Extraction and Visualization ----------------
@@ -280,7 +314,7 @@ def _extract_and_format_integral_distinguishers(cipher, goal, config_model, conf
             "unknown_bits": search_result["unknown_bits"],
             "config_model": config_model,
             "config_solver": config_solver}
-    distinguisher = IntegralDistinguisher(data, solution_trace=search_result)
+    distinguisher = IntegralDistinguisher(data)
     distinguisher.print_trail(show_mode=show_mode)
     distinguisher.save_json()
     distinguisher.save_txt(show_mode=show_mode)

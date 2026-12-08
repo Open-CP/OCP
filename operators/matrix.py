@@ -3,14 +3,14 @@
 
 Provides binary-matrix generation (including MDS polynomial-matrix expansion to a bit matrix),
 python/C/Verilog code generation, and SAT/MILP models built row by row as XOR constraints over
-the active input bits.
+the active input bits; the two-subset integral models use the copy-XOR decomposition of the bit matrix.
 """
 
 import numpy as np
 import os
 import copy
 from operators.operators import Operator, UnaryOperator, RaiseExceptionVersionNotExisting, raise_unknown_implementation_type, raise_unknown_model_type
-from tools.operator_constraints import gen_matrix_constraints, gen_matrix_declarations, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_integral_sum_constraints
+from tools.operator_constraints import gen_matrix_constraints, gen_matrix_declarations, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_matrix_integral_constraints
 from tools.model_templates import generate_and_save_constraints, gen_constraints_obj_func_from_template, instantiate_constraints_template
 from tools.paths import get_matrix_constraints_files_dir
 from itertools import product
@@ -27,32 +27,6 @@ def gf2_multiply(a, b, mod_poly, degree):
             a ^= mod_poly
         b >>= 1
     return result & ((1 << degree) - 1)
-
-
-def gen_copy_xor_integral_constraints(bin_matrix, source_bits, target_bits, aux_prefix, model_type):
-    """SAT/MILP two-subset division-property model of target = bin_matrix * source by copy-XOR.
-
-    Reference: Ling Sun, Wei Wang, Meiqin Wang. MILP-aided bit-based division property for primitives
-    with non-bit-permutation linear layers (Models 4 and 5). Each 1 at (i, j) gets an auxiliary copy
-    ``f"{aux_prefix}_{k}"``: input bit j is copied to the rows where its column has a 1, and output bit i
-    is the XOR of the copies in its row. A zero column forces its input bit to 0, a zero row its output bit.
-    The model is conservative: it may keep invalid trails, but never drops a valid one.
-    """
-    aux = {}
-    for i, row in enumerate(bin_matrix):
-        for j, bit in enumerate(row):
-            if bit == 1:
-                aux[(i, j)] = f"{aux_prefix}_{len(aux)}"
-    model_list = []
-    for j, s in enumerate(source_bits):
-        copies = [aux[(i, j)] for i in range(len(target_bits)) if (i, j) in aux]
-        model_list += gen_integral_sum_constraints(s, copies, model_type) if copies else [f"-{s}" if model_type == 'sat' else f"{s} = 0"]
-    for i, t in enumerate(target_bits):
-        copies = [aux[(i, j)] for j in range(len(source_bits)) if (i, j) in aux]
-        model_list += gen_integral_sum_constraints(t, copies, model_type) if copies else [f"-{t}" if model_type == 'sat' else f"{t} = 0"]
-    if model_type == 'milp':
-        model_list.append(binary_declaration(source_bits, target_bits, list(aux.values())))
-    return model_list
 
 
 def _normalize_mod_poly(mod_poly, degree):
@@ -700,10 +674,10 @@ class Matrix(Operator):
             return self._generate_model_truncated_diff_linear_valid_patterns(model_type, tool_type, effective_version)
 
         # Modeling for two-subset integral cryptanalysis: copy-XOR on the bit-matrix (out = M * in).
-        elif self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
+        elif model_type in ['sat', 'milp'] and self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
             source_bits = sum((self.get_var_model('in', i) for i in range(len(self.input_vars))), [])
             target_bits = sum((self.get_var_model('out', i) for i in range(len(self.output_vars))), [])
-            return gen_copy_xor_integral_constraints(self._binary_matrix_representation(), source_bits, target_bits, self.ID + '_integral', model_type)
+            return gen_matrix_integral_constraints(self._binary_matrix_representation(), source_bits, target_bits, self.ID + '_integral', model_type)
 
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         else:
@@ -889,7 +863,7 @@ class GF2Linear_Trans(UnaryOperator):
                 RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
             # Two-subset integral: copy-XOR on the matrix; the affine constants do not change the division property.
             if self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
-                return gen_copy_xor_integral_constraints(self.mat, self.get_var_model("in", 0), self.get_var_model("out", 0), self.ID + '_integral', model_type)
+                return gen_matrix_integral_constraints(self.mat, self.get_var_model("in", 0), self.get_var_model("out", 0), self.ID + '_integral', model_type)
             RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         elif model_type == 'cp': RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
         else:

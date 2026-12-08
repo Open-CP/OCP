@@ -193,6 +193,9 @@ if __name__ == "__main__":
     test_linear_attack_sat(cipher)
 
     # Integral attack: 6 rounds with input bit 26 constant, output bit 15 is balanced.
+    # Source: Hu, Yap. Perfect Monomial Prediction for Modular Addition (ePrint 2024/1335), Table 2, a row detectable with the
+    # two-subset division property of Sun, Wang, Wang (ASIACRYPT 2017, ePrint 2017/860); the case Speck32-6r-c26 of
+    # test/integral_cryptanalysis/test_integral_speck.py.
     cipher = speck.SPECK_PERMUTATION(r=6, version=32)
     test_integral_attack_milp(cipher, [26])
     test_integral_attack_sat(cipher, [26])

@@ -382,6 +382,10 @@ class Sbox(Operator):
 
         Builds the constraints from the two-subset truth table of the S-box, using
         the same template cache as the other model versions.
+
+        Reference: Xiang, Zhang, Bao, Lin. Applying MILP Method to Searching Integral Distinguishers Based on
+        Division Property for 6 Lightweight Block Ciphers (ePrint 2016/857), Section 3.2 (MILP). Ghosh, Dunkelman.
+        Automatic Search for Bit-based Division Property (ePrint 2021/965), Section 3.2 (CNF from the division trails).
         """
         if self.input_bitsize != self.output_bitsize:
             raise ValueError(f"{self.__class__.__name__}: INTEGRAL_TWOSUBSET requires equal input and output bitsizes")
@@ -391,8 +395,8 @@ class Sbox(Operator):
         else:
             ttable = two_subset_sbox_truthtable(self.table, self.input_bitsize)
             input_variables, output_variables = self._template_io_vars(var_in, var_out)
-            generate_and_save_constraints(model_type, tool_type, mode, ttable, input_variables, output_variables, model_filename=self.model_filename)
-            model_list, _ = gen_constraints_obj_func_from_template(self.model_filename, var_in, var_out)
+            constraints, template_obj_fun = generate_and_save_constraints(model_type, tool_type, mode, ttable, input_variables, output_variables, model_filename=self.model_filename)
+            model_list, _ = instantiate_constraints_template(constraints, template_obj_fun, var_in, var_out)
         return model_list
 
     def _generate_model_diff_linear_pr(self, model_type, tool_type, mode):

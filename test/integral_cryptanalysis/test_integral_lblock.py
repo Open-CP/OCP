@@ -9,11 +9,10 @@ import attacks.attacks as attacks
 
 
 # In both cases one bit of the left half is constant; OCP words 0-31 are the left half, from the MSB.
-# 16 rounds follow Xiang et al. (ePrint 2016/857), Appendix E.11. 17 rounds follow Eskandari et al. Finding Integral
-# Distinguishers with Ease (ePrint 2018/688), Appendix B.5: bit 34 constant, bits 2, 3, 30, 31 balanced. There s0-s31 is
-# the right and s32-s63 the left half, nibble 0 is the least significant one and bit 0 of a nibble is its MSB, so
-# bit 32+4n+j is the OCP word 4(7-n)+j, and bit 4n+j the OCP word 32+4(7-n)+j.
+# The source of each case is given above it.
 LBLOCK_INTEGRAL_TEST_CASES = [
+    # Source: Xiang et al. Applying MILP Method to Searching Integral Distinguishers Based on Division Property for 6 Lightweight
+    # Block Ciphers (ASIACRYPT 2016, ePrint 2016/857), Appendix E.11; OCP bit i is the i-th character of the paper's strings.
     {
         "name": "LBlock-16r-c0",
         "rounds": 16,
@@ -21,6 +20,11 @@ LBLOCK_INTEGRAL_TEST_CASES = [
         "expected_balanced_bits": list(range(32, 64)),
         "model_types": ("milp", "sat"),
     },
+    # Source: Eskandari et al. Finding Integral Distinguishers with Ease (SAC 2018, ePrint 2018/688), Appendix B.5, Eq. (18):
+    # bit 34 constant, bits 2, 3, 30, 31 balanced. There s0-s31 is the right and s32-s63 the left half, nibble 0 is the least
+    # significant one and bit 0 of a nibble is its MSB, so bit 32+4n+j is the OCP word 4(7-n)+j, and bit 4n+j the OCP word
+    # 32+4(7-n)+j.
+    # MILP did not finish within 15 minutes (SAT about 21 s) and is not run.
     {
         "name": "LBlock-17r-c30",
         "rounds": 17,

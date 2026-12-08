@@ -8,10 +8,11 @@ from primitives.gift import GIFT_PERMUTATION
 import attacks.attacks as attacks
 
 
-# The 9-round distinguisher follows Banik et al. GIFT: A Small Present (CHES 2017, ePrint 2017/622), Section 4.2:
-# only plaintext bit 2 is constant and the bits 4i, 4i+1 of the output are balanced ((UUBB)^16).
-# OCP word w is the specification bit 63-w, so the constant bit is 61 and the balanced bits are 4i+2, 4i+3.
+# OCP word w is the specification bit 63-w.
 GIFT_INTEGRAL_TEST_CASES = [
+    # Source: Banik et al. GIFT: A Small Present (CHES 2017, ePrint 2017/622), Section 4.2, (A^60, ACAA) -> (UUBB)^16:
+    # only plaintext bit 2 is constant and the bits 4i, 4i+1 of the output are balanced, i.e. OCP bit 61 constant and
+    # OCP bits 4i+2, 4i+3 balanced.
     {
         "name": "GIFT64-9r-c61",
         "rounds": 9,

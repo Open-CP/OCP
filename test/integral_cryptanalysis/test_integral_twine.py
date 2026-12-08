@@ -8,6 +8,8 @@ from primitives.twine import TWINE_PERMUTATION
 import attacks.attacks as attacks
 
 
+# Source: Xiang et al. Applying MILP Method to Searching Integral Distinguishers Based on Division Property for 6 Lightweight
+# Block Ciphers (ASIACRYPT 2016, ePrint 2016/857), Appendix E.12; OCP bit i is the i-th character of the paper's strings.
 def run_16_round_twine_twosubset_integral(model_type):
     r = 16
     cipher = TWINE_PERMUTATION(r=r)

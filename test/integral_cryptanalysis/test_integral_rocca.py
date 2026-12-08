@@ -13,6 +13,7 @@ import attacks.attacks as attacks
 # The state has 1024 bits, followed by 256 message bits per round; the message is constant here.
 # Each input leaves some state bits unknown, so a model that loses division trails is detected.
 ROCCA_INTEGRAL_TEST_CASES = [
+    # Source: not from a paper. The two representations must agree; the number of balanced state bits (960) is OCP's own result.
     {
         "name": "Rocca-2r-2^2",
         "rounds": 2,
@@ -21,6 +22,7 @@ ROCCA_INTEGRAL_TEST_CASES = [
         "model_types": ("milp", "sat"),
     },
     # Slow (about 7 minutes for the two modes with SAT, 10 minutes with MILP):
+    # Source: not from a paper. The two representations must agree; the number of balanced state bits (864) is OCP's own result.
     # {
     #     "name": "Rocca-5r-2^8",
     #     "rounds": 5,
@@ -36,7 +38,7 @@ def run_rocca_twosubset_integral(test_case, represent_mode, model_type):
     cipher = ROCCA_AD_PERMUTATION(r=rounds, represent_mode=represent_mode)
     config_model = {
         "model_type": model_type,
-        "constant_bits": [b for b in range(1024 + 256 * rounds) if b not in test_case["active_bits"]],
+        "active_bits": test_case["active_bits"],
         "filename": str(ROOT / "files" / f"{rounds}round_ROCCA_AD_mode{represent_mode}_INTEGRAL_TWOSUBSET_E2E_{model_type}_model.{'lp' if model_type == 'milp' else 'cnf'}"),
     }
 

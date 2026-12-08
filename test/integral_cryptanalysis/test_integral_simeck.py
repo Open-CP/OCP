@@ -8,24 +8,30 @@ from primitives.simeck import SIMECK_PERMUTATION
 import attacks.attacks as attacks
 
 
-# The rounds and balanced output positions follow Appendix E.6-E.8 of Xiang et al.
+# All expected results are from Xiang et al. Applying MILP Method to Searching Integral Distinguishers Based on Division Property
+# for 6 Lightweight Block Ciphers (ASIACRYPT 2016, ePrint 2016/857), Appendix E; the source of each case is given above it.
+# OCP bit i is the i-th character of the paper's strings. Table 1 of the paper counts one more round, since each distinguisher
+# can be extended by one round; the rounds below are those of Appendix E.
 SIMECK_INTEGRAL_TEST_CASES = [
+    # Source: Xiang et al., Appendix E.6.
     {
         "name": "Simeck32-14r-c0",
         "version": 32,
         "rounds": 14,
         "constant_bits": {0},
         "expected_balanced_bits": [16, 17, 21, 22, 26, 27, 31],
-        "model_types": ("sat",),
+        "model_types": ("milp", "sat"),
     },
+    # Source: Xiang et al., Appendix E.7.
     {
         "name": "Simeck48-17r-c0",
         "version": 48,
         "rounds": 17,
         "constant_bits": {0},
         "expected_balanced_bits": [24, 28, 29, 43, 44],
-        "model_types": ("sat",),
+        "model_types": ("milp", "sat"),
     },
+    # Source: Xiang et al., Appendix E.8.
     {
         "name": "Simeck64-20r-c0",
         "version": 64,

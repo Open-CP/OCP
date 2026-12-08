@@ -8,13 +8,14 @@ from primitives.knot import KNOT_PERMUTATION
 import attacks.attacks as attacks
 
 
-# The distinguishers follow Ghosh, Dunkelman. Automatic Search for Bit-based Division Property (ePrint 2021/965),
-# Section 5, Table 12 and Appendix A.1. There a state bit (k, l) is row k, column l (row 3 is the S-box MSB),
+# All expected results are from Ghosh, Dunkelman. Automatic Search for Bit-based Division Property (ePrint 2021/965); the
+# source of each case is given above it. There a state bit (k, l) is row k, column l (row 3 is the S-box MSB),
 # the columns rotate the other way, and r rounds end before the last ShiftRow. OCP word w is row w // cols,
 # column w % cols; mirroring the columns maps a constant bit (k, l) to cols*k + (-l mod cols), and a balanced bit
 # (k, l) to cols*k + ((c_k - l) mod cols) after OCP's final ShiftRow, with the row offsets c_k.
 # MILP needs more than 9 hours for the first case, with the same result, and is not run.
 KNOT_INTEGRAL_TEST_CASES = [
+    # Source: Ghosh, Dunkelman, Appendix A.1, Table 12, first row: constant (0,0), (1,0), balanced row-2 bits 16 and 56.
     {
         "name": "KNOT256-17r-c(0,0)(1,0)",
         "version": (256, 'AEAD'),
@@ -23,6 +24,7 @@ KNOT_INTEGRAL_TEST_CASES = [
         "expected_balanced_bits": [144, 184],
         "model_types": ("sat",),
     },
+    # Source: Ghosh, Dunkelman, Appendix A.1, the balanced bits listed for a^0 = in_(3,0) (only bit (3,0) constant).
     {
         "name": "KNOT256-17r-c(3,0)",
         "version": (256, 'AEAD'),

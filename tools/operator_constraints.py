@@ -1,7 +1,9 @@
 """SAT/MILP constraint of the operators.
 
-These are the building blocks each operator uses to generate its model: XOR / n-XOR /
-matrix constraints (bit and word level), the MILP ``Binary`` declaration.
+These are the building blocks each operator uses to generate its model: equivalence / OR /
+implication, XOR / n-XOR / matrix constraints (bit and word level), the two-subset
+division-property COPY/XOR rule and its copy-XOR matrix model (integral), and the MILP ``Binary`` /
+``Integer`` declarations.
 """
 
 from itertools import combinations
@@ -85,24 +87,32 @@ def gen_implication_constraints(vin, vout, model_type):
     raise ValueError(f"gen_implication_constraints: unknown model type '{model_type}'")
 
 
-def gen_integral_sum_constraints(var_sum, var_terms, model_type):
-    """SAT/MILP constraints for ``var_sum = var_terms[0] + var_terms[1] + ...`` over 0/1 variables: the two-subset
-    division-property rule of a COPY (``var_sum`` is the input) and of an XOR (``var_sum`` is the output).
+def gen_integral_copy_xor_constraints(var_sum, var_terms, model_type):
+    """SAT/MILP constraints for the two-subset division-property rule of a COPY or an XOR.
+
+    ``var_sum = var_terms[0] + var_terms[1] + ...`` over 0/1 variables: ``var_sum`` is the input
+    of a COPY (``var_terms`` are its outputs) or the output of an XOR (``var_terms`` are its inputs).
+    With no terms, ``var_sum`` is 0.
 
     Valid propagations: all variables are 0, or ``var_sum`` and exactly one of ``var_terms`` are 1.
 
-    Reference (SAT): Ling Sun, Wei Wang, Meiqin Wang. Automatic Search of Bit-Based Division Property for ARX Ciphers
-    and Word-Based Division Property (Models 1 and 3, generalized to more branches by the same exclusion method).
+    Reference (SAT): Ling Sun, Wei Wang, Meiqin Wang. Automatic Search of Bit-Based Division Property
+    for ARX Ciphers and Word-Based Division Property (Models 1 and 3, generalized to more branches by
+    the same exclusion method).
     """
     _require_string_variables(var_sum)
     _require_string_list(var_terms)
     if model_type == 'sat':
+        if not var_terms:
+            return [f'-{var_sum}']
         return ([f'-{t1} -{t2}' for t1, t2 in combinations(var_terms, 2)]
                 + [f'-{t} {var_sum}' for t in var_terms]
                 + [f'-{var_sum} ' + ' '.join(var_terms)])
     elif model_type == 'milp':
+        if not var_terms:
+            return [f'{var_sum} = 0']
         return [' + '.join(var_terms) + f' - {var_sum} = 0']
-    raise ValueError(f"gen_integral_sum_constraints: unknown model type '{model_type}'")
+    raise ValueError(f"gen_integral_copy_xor_constraints: unknown model type '{model_type}'")
 
 
 def gen_xor_constraints(vin1, vin2, vout, model_type, v_dummy=None, version=0):
@@ -311,3 +321,30 @@ def gen_matrix_declarations(bin_matrix, source_bits, target_bits, dummy_prefix):
     if integer_dummies:
         declarations.append(integer_declaration(integer_dummies))
     return declarations
+
+
+def gen_matrix_integral_constraints(bin_matrix, source_bits, target_bits, aux_prefix, model_type):
+    """SAT/MILP two-subset division-property model of target = bin_matrix * source by copy-XOR.
+
+    Each 1 at (i, j) gets an auxiliary copy ``f"{aux_prefix}_{k}"``: input bit j is copied to the rows where its
+    column has a 1, and output bit i is the XOR of the copies in its row. A zero column forces its input bit to 0,
+    a zero row its output bit. The model is conservative: it may keep invalid trails, but never drops a valid one.
+
+    Reference: Ling Sun, Wei Wang, Meiqin Wang. MILP-aided bit-based division property for primitives with
+    non-bit-permutation linear layers (ePrint 2016/811), Models 4 and 5.
+    """
+    aux = {}
+    for i, row in enumerate(bin_matrix):
+        for j, bit in enumerate(row):
+            if bit == 1:
+                aux[(i, j)] = f"{aux_prefix}_{len(aux)}"
+    model_list = []
+    for j, s in enumerate(source_bits):
+        copies = [aux[(i, j)] for i in range(len(target_bits)) if (i, j) in aux]
+        model_list += gen_integral_copy_xor_constraints(s, copies, model_type)
+    for i, t in enumerate(target_bits):
+        copies = [aux[(i, j)] for j in range(len(source_bits)) if (i, j) in aux]
+        model_list += gen_integral_copy_xor_constraints(t, copies, model_type)
+    if model_type == 'milp':
+        model_list.append(binary_declaration(source_bits, target_bits, list(aux.values())))
+    return model_list

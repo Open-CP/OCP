@@ -5,7 +5,7 @@ differential / linear / truncated / integral model versions.
 """
 
 from operators.operators import Operator, BinaryOperator, UnaryOperator, RaiseExceptionVersionNotExisting, raise_unknown_implementation_type, raise_unknown_model_type
-from tools.operator_constraints import gen_xor_constraints, gen_word_xor_constraints, gen_nxor_constraints, gen_word_nxor_constraints, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_or_constraints, gen_implication_constraints, gen_integral_sum_constraints
+from tools.operator_constraints import gen_xor_constraints, gen_word_xor_constraints, gen_nxor_constraints, gen_word_nxor_constraints, binary_declaration, integer_declaration, gen_equivalence_constraints, gen_or_constraints, gen_implication_constraints, gen_integral_copy_xor_constraints
 
 
 class AND(BinaryOperator):
@@ -194,7 +194,7 @@ class XOR(BinaryOperator):
             elif self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
                 var_in1, var_in2, var_out = self.get_var_model("in", 0), self.get_var_model("in", 1), self.get_var_model("out", 0)
                 for i1, i2, o in zip(var_in1, var_in2, var_out):
-                    model_list.extend(gen_integral_sum_constraints(o, [i1, i2], model_type))
+                    model_list.extend(gen_integral_copy_xor_constraints(o, [i1, i2], model_type))
                 if model_type == 'milp':
                     model_list.append(binary_declaration(var_in1, var_in2, var_out))
                 return model_list
@@ -313,7 +313,8 @@ class NOT(UnaryOperator):
     def generate_model(self, model_type='sat'):
         self.check_supported_model_version(model_type)
         if model_type in ('sat', 'milp'):
-            # Two-subset integral: complementing a bit does not change the division property (in = out).
+            # Complementing a bit changes neither the difference, the mask nor the two-subset division property:
+            # every version is in = out.
             if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR", self.__class__.__name__ + "_INTEGRAL_TWOSUBSET"]:
                 var_in, var_out = (self.get_var_model("in", 0), self.get_var_model("out", 0))
                 model_list = gen_equivalence_constraints(var_in, var_out, model_type)
@@ -372,13 +373,11 @@ class ConstantXOR(UnaryOperator):
         if model_type in ('sat', 'milp'):
             # Each branch only selects the variable granularity; the equivalence and the single
             # Binary declaration are emitted once below.
-            if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR"]:
+            # Two-subset integral: XORing a constant does not change the division property (in = out).
+            if self.model_version in [self.__class__.__name__ + "_XORDIFF", self.__class__.__name__ + "_LINEAR", self.__class__.__name__ + "_INTEGRAL_TWOSUBSET"]:
                 var_in, var_out = self.get_var_model("in", 0), self.get_var_model("out", 0)
             elif self.model_version in [self.__class__.__name__ + "_TRUNCATEDDIFF", self.__class__.__name__ + "_TRUNCATEDLINEAR"]:
                 var_in, var_out = self.get_var_model("in", 0, bitwise=False), self.get_var_model("out", 0, bitwise=False)
-            # Two-subset integral: XORing a constant does not change the division property (in = out).
-            elif self.model_version == self.__class__.__name__ + "_INTEGRAL_TWOSUBSET":
-                var_in, var_out = self.get_var_model("in", 0), self.get_var_model("out", 0)
             else:
                 RaiseExceptionVersionNotExisting(self.__class__.__name__, self.model_version, model_type)
             model_list = gen_equivalence_constraints(var_in, var_out, model_type)

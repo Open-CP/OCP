@@ -115,7 +115,7 @@ class AESround(Operator):
 
         The round-level suffix (e.g. ``XORDIFF_PR``) is an S-box tag. S-box constraints
         keep the full suffix; the other operators (Equal/Matrix/XOR) only implement the
-        base versions (``XORDIFF``/``LINEAR``/``TRUNCATEDDIFF``/``TRUNCATEDLINEAR``), so a
+        base versions (``XORDIFF``/``LINEAR``/``TRUNCATEDDIFF``/``TRUNCATEDLINEAR``/``INTEGRAL_TWOSUBSET``), so a
         trailing ``_A``/``_P``/``_PR`` is stripped for them.
         """
         prefix = self.__class__.__name__ + "_"

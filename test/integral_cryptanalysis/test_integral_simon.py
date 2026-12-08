@@ -8,8 +8,12 @@ from primitives.simon import SIMON_PERMUTATION
 import attacks.attacks as attacks
 
 
-# The rounds and balanced output positions follow Appendix E.1-E.5 of Xiang et al.
+# All expected results are from Xiang et al. Applying MILP Method to Searching Integral Distinguishers Based on Division Property
+# for 6 Lightweight Block Ciphers (ASIACRYPT 2016, ePrint 2016/857), Appendix E; the source of each case is given above it.
+# OCP bit i is the i-th character of the paper's strings. Table 1 of the paper counts one more round, since each distinguisher
+# can be extended by one round; the rounds below are those of Appendix E.
 SIMON_INTEGRAL_TEST_CASES = [
+    # Source: Xiang et al., Appendix E.1.
     {
         "name": "Simon32-13r-c0",
         "version": 32,
@@ -18,6 +22,7 @@ SIMON_INTEGRAL_TEST_CASES = [
         "expected_balanced_bits": list(range(16, 32)),
         "model_types": ("milp", "sat"),
     },
+    # Source: Xiang et al., Appendix E.2.
     {
         "name": "Simon48-15r-c0",
         "version": 48,
@@ -27,6 +32,7 @@ SIMON_INTEGRAL_TEST_CASES = [
         "model_types": ("sat",),
     },
     # Slow (about 13, 5 and 8 minutes with SAT):
+    # Source: Xiang et al., Appendix E.3.
     # {
     #     "name": "Simon64-17r-c0",
     #     "version": 64,
@@ -39,6 +45,7 @@ SIMON_INTEGRAL_TEST_CASES = [
     #     ],
     #     "model_types": ("sat",),
     # },
+    # Source: Xiang et al., Appendix E.4.
     # {
     #     "name": "Simon96-21r-c0",
     #     "version": 96,
@@ -47,6 +54,7 @@ SIMON_INTEGRAL_TEST_CASES = [
     #     "expected_balanced_bits": [48, 50, 55, 89, 94],
     #     "model_types": ("sat",),
     # },
+    # Source: Xiang et al., Appendix E.5.
     # {
     #     "name": "Simon128-25r-c0",
     #     "version": 128,
